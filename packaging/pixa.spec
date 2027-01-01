@@ -36,6 +36,10 @@ DROP_BINARIES = ("Qt6Quick", "Qt6Qml", "Qt6Pdf", "Qt6WebEngine", "Qt6VirtualKeyb
                  "Qt6OpenGL", "Qt6Network", "imageformats/libqpdf", "imageformats/qpdf",
                  "Qt63D", "Qt6Multimedia", "Qt6Charts")
 a.binaries = [b for b in a.binaries if not any(d in b[0].replace(os.sep, "/") for d in DROP_BINARIES)]
+# PyInstaller's hook for PyMuPDF 2 collects all its data files: the layout analysis's models
+# (about 50 MB, see EXCLUDES) and MuPDF's C headers.
+DROP_DATAS = ("pymupdf/layout/", "pymupdf/mupdf-devel/")
+a.datas = [d for d in a.datas if not d[0].replace(os.sep, "/").startswith(DROP_DATAS)]
 
 pyz = PYZ(a.pure)  # noqa: F821
 

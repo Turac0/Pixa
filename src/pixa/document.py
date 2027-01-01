@@ -1755,10 +1755,12 @@ class PdfDocument:
         for annot in page.annots(types=(fitz.PDF_ANNOT_HIGHLIGHT, fitz.PDF_ANNOT_SQUARE)):
             colors = annot.colors
             stroke, fill = _rgb(colors.get("stroke")), _rgb(colors.get("fill"))
+            # PyMuPDF 2.3 takes /RD off ``rect`` itself; ``bounds`` is what it was before.
+            bounds = fitz.Rect(annot.bounds if hasattr(annot, "bounds") else annot.rect)
             if annot.type[0] == fitz.PDF_ANNOT_HIGHLIGHT:
                 points = annot.vertices or []
                 rects = [fitz.Quad(points[i:i + 4]).rect for i in range(0, len(points) - 3, 4)]
-                rects = rects or [fitz.Rect(annot.rect)]
+                rects = rects or [bounds]
                 bbox = fitz.Rect(rects[0])
                 for r in rects[1:]:
                     bbox |= r
@@ -1770,7 +1772,7 @@ class PdfDocument:
                 kind, value = self.doc.xref_get_key(annot.xref, "RD")
                 inset = [float(v) for v in value.strip("[]").split()] if kind == "array" else []
                 left, bottom, right, top = inset if len(inset) == 4 else [half] * 4
-                bbox = fitz.Rect(annot.rect) + (left, top, -right, -bottom)
+                bbox = bounds + (left, top, -right, -bottom)
                 out.append(Markup(index, annot.xref, "box", bbox,
                                   [bbox + (-half, -half, half, half)], stroke, fill, width))
         return out + [m for _, _, m in self._drawn_boxes(page)]
