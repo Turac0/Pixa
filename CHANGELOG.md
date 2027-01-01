@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5
+
+### Improved
+
+- **The print dialog remembers two-sided printing.** **Print on both sides of the paper**, and whether to flip on the long or short edge, are kept for each printer after you print. The first time you use a printer, Pixa follows that printer's own default instead of always starting with one-sided.
+
 ## 0.5.4
 
 ### New

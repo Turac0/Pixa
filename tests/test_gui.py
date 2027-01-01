@@ -732,6 +732,64 @@ def test_print_dialog(window, app, tmp_path, monkeypatch):
     assert 95 <= max(xs) - min(xs) <= 101  # 100 pt wide: true size, not fitted
 
 
+def test_two_sided_choice_is_remembered_per_printer(window, monkeypatch):
+    from PySide6.QtPrintSupport import QPrinter
+
+    from pixa.ui import print_dialog
+
+    Mode = QPrinter.DuplexMode
+    both = [Mode.DuplexNone, Mode.DuplexLongSide, Mode.DuplexShortSide]
+    office = r"\\server\office/1"  # slashes must not break the settings key
+    printers = {office: (both, Mode.DuplexNone), "Home": (both, Mode.DuplexShortSide),
+                "Simple": ([Mode.DuplexNone], Mode.DuplexNone)}
+
+    class FakeInfo:
+        def __init__(self, name):
+            self.supportedDuplexModes = lambda: printers[name][0]
+            self.defaultDuplexMode = lambda: printers[name][1]
+
+        availablePrinterNames = staticmethod(lambda: list(printers))
+        defaultPrinterName = staticmethod(lambda: office)
+        printerInfo = staticmethod(lambda name: FakeInfo(name))
+        isNull = staticmethod(lambda: False)
+        supportedPageSizes = staticmethod(lambda: [])
+        defaultPageSize = staticmethod(lambda: None)
+
+    monkeypatch.setattr(print_dialog, "QPrinterInfo", FakeInfo)
+
+    def open_dialog():
+        return print_dialog.PrintDialog(window.doc, 0, [], window)
+
+    def pick(dialog, name):
+        dialog.printer_combo.setCurrentIndex(dialog.printer_combo.findData(name))
+
+    dialog = open_dialog()
+    assert dialog.duplex_mode() == Mode.DuplexNone  # the printer's own default
+    dialog.duplex.setChecked(True)
+    pick(dialog, "Home")
+    assert dialog.duplex_mode() == Mode.DuplexShortSide
+    pick(dialog, "Simple")
+    assert not dialog.duplex.isEnabled() and not dialog.duplex.isChecked()
+    pick(dialog, office)
+    assert dialog.duplex_mode() == Mode.DuplexLongSide  # kept while switching printers
+    dialog.reject()
+
+    dialog = open_dialog()
+    assert dialog.duplex_mode() == Mode.DuplexNone  # cancelling saves nothing
+    dialog.duplex.setChecked(True)
+    dialog.short_edge.setChecked(True)
+    dialog.accept()
+    dialog = open_dialog()
+    assert dialog.printer_name() == office and dialog.duplex_mode() == Mode.DuplexShortSide
+    pick(dialog, "Home")
+    dialog.duplex.setChecked(False)
+    dialog.accept()
+    dialog = open_dialog()  # one-sided is remembered too, over the printer's default
+    assert dialog.printer_name() == "Home" and dialog.duplex_mode() == Mode.DuplexNone
+    pick(dialog, office)
+    assert dialog.duplex_mode() == Mode.DuplexShortSide
+
+
 # ------------------------------------------------------------- drag and drop
 def drop_on(widget, pos, mime):
     from PySide6.QtGui import QDropEvent

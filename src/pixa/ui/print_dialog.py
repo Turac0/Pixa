@@ -8,6 +8,7 @@ driver's own settings are one click away under Properties (Windows).
 from __future__ import annotations
 
 from collections.abc import Sequence
+from urllib.parse import quote
 
 from PySide6.QtCore import QLocale, QSettings, Qt, QTimer
 from PySide6.QtGui import QPageLayout, QPageSize
@@ -40,6 +41,15 @@ PDF = ""  # printer combo data for "Save as PDF file"
 COMMON_PAPER = (QPageSize.PageSizeId.A4, QPageSize.PageSizeId.Letter, QPageSize.PageSizeId.Legal,
                 QPageSize.PageSizeId.A3, QPageSize.PageSizeId.A5)
 MM_PER_POINT = 25.4 / 72
+# How the two-sided choice is stored in the settings.
+SIDES = {"none": QPrinter.DuplexMode.DuplexNone, "long": QPrinter.DuplexMode.DuplexLongSide,
+         "short": QPrinter.DuplexMode.DuplexShortSide}
+
+
+def _sides_key(printer: str) -> str:
+    """The settings key for a printer's two-sided choice. Names are quoted because
+    slashes, as in network printers' names, would split the key into groups."""
+    return f"print/sides/{quote(printer, safe='')}"
 
 
 class PrintDialog(QDialog):
@@ -55,6 +65,11 @@ class PrintDialog(QDialog):
         self.selected_pages = list(selected_pages)
         self.pdf_path = ""
         self._papers: list[QPageSize] = []
+        # Spelled out like MainWindow's, so the tests' redirect works here too.
+        self.settings = QSettings(QSettings.defaultFormat(), QSettings.Scope.UserScope,
+                                  "Pixa", "Pixa")
+        self._printer: str | None = None  # the printer the choices are shown for
+        self._sides: dict[str, QPrinter.DuplexMode] = {}  # chosen before switching printer
 
         # ---- printer, copies, colour
         self.printer_combo = QComboBox()
@@ -265,7 +280,7 @@ class PrintDialog(QDialog):
             signal.connect(self._changed)
         self.printer_combo.currentIndexChanged.connect(self._printer_changed)
 
-        last = QSettings().value("print/printer", "", str)
+        last = self.settings.value("print/printer", "", str)
         index = self.printer_combo.findData(last) if last else -1
         if index < 0:
             index = self.printer_combo.findData(QPrinterInfo.defaultPrinterName())
@@ -343,6 +358,9 @@ class PrintDialog(QDialog):
     # ------------------------------------------------------------ printer
     def _printer_changed(self) -> None:
         name = self.printer_name()
+        if self._printer is not None and self.duplex.isEnabled():
+            self._sides[self._printer] = self.duplex_mode()
+        self._printer = name
         info = QPrinterInfo.printerInfo(name) if name else None
         if info is not None and info.isNull():
             info = None
@@ -366,9 +384,22 @@ class PrintDialog(QDialog):
                                or QPrinter.DuplexMode.DuplexAuto in modes)
         self.duplex.setToolTip("" if self.duplex.isEnabled()
                                else tr("This printer can't print on both sides"))
+        sides = (self._remembered_sides(info) if self.duplex.isEnabled()
+                 else QPrinter.DuplexMode.DuplexNone)
+        self.duplex.setChecked(sides != QPrinter.DuplexMode.DuplexNone)
+        (self.short_edge if sides == QPrinter.DuplexMode.DuplexShortSide
+         else self.long_edge).setChecked(True)
         self._update_duplex()
         self.properties_button.setEnabled(bool(name))
         self._changed()
+
+    def _remembered_sides(self, info: QPrinterInfo) -> QPrinter.DuplexMode:
+        """The choice made in this dialog, else at the last print, else the printer's default."""
+        name = self.printer_name()
+        if name in self._sides:
+            return self._sides[name]
+        saved = self.settings.value(_sides_key(name), "", str)
+        return SIDES[saved] if saved in SIDES else info.defaultDuplexMode()
 
     def _select_paper(self, size: QPageSize) -> bool:
         for i, paper in enumerate(self._papers):
@@ -485,5 +516,8 @@ class PrintDialog(QDialog):
             self.pdf_path = self.ask_pdf_path()
             if not self.pdf_path:
                 return
-        QSettings().setValue("print/printer", self.printer_name())
+        self.settings.setValue("print/printer", self.printer_name())
+        if self.duplex.isEnabled():
+            sides = next(key for key, mode in SIDES.items() if mode == self.duplex_mode())
+            self.settings.setValue(_sides_key(self.printer_name()), sides)
         super().accept()
